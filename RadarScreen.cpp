@@ -128,6 +128,16 @@ void RadarScreen::OnRefresh(HDC hDC, int Phase)
 			// StartOfMenu.x = r.right;
 			r = this->DrawMenuBarButton(&dc, StartOfMenu, "DYP", ShowDYP);
 			AddScreenObject(BUTTON_DYP, "", r, false, "");
+			StartOfMenu.x = r.right;
+			if (this->CoVCLpluginInstance->CpdlcWindowToggleCounter != lastCpdlcToggleCounter) {
+				lastCpdlcToggleCounter = this->CoVCLpluginInstance->CpdlcWindowToggleCounter;
+				cpdlcWin.Open = !cpdlcWin.Open;
+			}
+			string cpdlcBtnLabel = "CPDLC";
+			if (this->CoVCLpluginInstance->Cpdlc && this->CoVCLpluginInstance->Cpdlc->HasActiveAlert(static_cast<long long>(std::time(nullptr))))
+				cpdlcBtnLabel = "CPDLC*";
+			r = this->DrawMenuBarButton(&dc, StartOfMenu, cpdlcBtnLabel, cpdlcWin.Open);
+			AddScreenObject(BUTTON_CPDLC, "", r, false, "");
 
 
 			for (auto kv : ToAddAcSymbolScreenObject) {
@@ -149,7 +159,7 @@ void RadarScreen::OnRefresh(HDC hDC, int Phase)
 				dc.RestoreDC(ddc);
 			}
 
-
+			cpdlcWin.DrawOverlays(hDC, this, this->CoVCLpluginInstance);
 		}
 
 		if (Phase == EuroScopePlugIn::REFRESH_PHASE_AFTER_LISTS) {
@@ -171,6 +181,10 @@ void RadarScreen::OnRefresh(HDC hDC, int Phase)
 			if (ShowDYP) {
 				dyp.active_ac = GetPlugIn()->FlightPlanSelectASEL().GetCallsign();
 				dyp.Draw(&g, &dc, this, MousePt);
+			}
+
+			if (cpdlcWin.Open) {
+				cpdlcWin.DrawWindow(hDC, this, this->CoVCLpluginInstance);
 			}
 
 			dc.RestoreDC(svDc);
@@ -509,6 +523,11 @@ void RadarScreen::OnAsrContentToBeSaved()
 	SaveDataToAsr(SaveData_FiltersAbove, "CoVCL Filters Above", to_string(Filter_Upper).c_str());
 	SaveDataToAsr(SaveData_FiltersBelow, "CoVCL Filters Below", to_string(Filter_Lower).c_str());
 	SaveDataToAsr(SaveData_VVTime, "CoVCL Vecteur Vitesse Time", to_string(VV_Minutes).c_str());
+	SaveDataToAsr(SaveData_CpdlcOpen, "CoVCL CPDLC Window Open", cpdlcWin.Open ? "1" : "0");
+	if (cpdlcWin.PosSet) {
+		SaveDataToAsr(SaveData_CpdlcX, "CoVCL CPDLC Window X", to_string(cpdlcWin.WindowX).c_str());
+		SaveDataToAsr(SaveData_CpdlcY, "CoVCL CPDLC Window Y", to_string(cpdlcWin.WindowY).c_str());
+	}
 }
 
 void RadarScreen::OnAsrContentLoaded(bool Loaded)
@@ -535,6 +554,16 @@ void RadarScreen::OnAsrContentLoaded(bool Loaded)
 		Filter_Lower = stoi(j_value);
 	if ((j_value = GetDataFromAsr(SaveData_VVTime)) != NULL)
 		VV_Minutes = stoi(j_value);
+	if ((j_value = GetDataFromAsr(SaveData_CpdlcOpen)) != NULL)
+		cpdlcWin.Open = (stoi(j_value) == 1);
+	if ((j_value = GetDataFromAsr(SaveData_CpdlcX)) != NULL) {
+		cpdlcWin.WindowX = stoi(j_value);
+		cpdlcWin.PosSet = true;
+	}
+	if ((j_value = GetDataFromAsr(SaveData_CpdlcY)) != NULL) {
+		cpdlcWin.WindowY = stoi(j_value);
+		cpdlcWin.PosSet = true;
+	}
 }
 
 void RadarScreen::OnMoveScreenObject(int ObjectType, const char* sObjectId, POINT Pt, RECT Area, bool Released)
@@ -542,6 +571,8 @@ void RadarScreen::OnMoveScreenObject(int ObjectType, const char* sObjectId, POIN
 	if (ObjectType == DYPWindow::DRAW_DYP_WINDOW) {
 		dyp.TopLeft = Point(Area.left, Area.top);
 	}
+
+	cpdlcWin.HandleMove(ObjectType, Area, GetRadarArea());
 
 	MousePt = Pt;
 	RequestRefresh();
@@ -582,6 +613,14 @@ void RadarScreen::OnClickScreenObject(int ObjectType, const char* sObjectId, POI
 
 	if (ObjectType == BUTTON_DYP)
 		ShowDYP = !ShowDYP;
+
+	if (ObjectType == BUTTON_CPDLC)
+		cpdlcWin.Open = !cpdlcWin.Open;
+
+	if (cpdlcWin.HandleClick(ObjectType, sObjectId, Pt, Area, Button, this->CoVCLpluginInstance)) {
+		RequestRefresh();
+		return;
+	}
 
 	if (ObjectType == BUTTON_APPROACH)
 		ApproachMode = !ApproachMode;

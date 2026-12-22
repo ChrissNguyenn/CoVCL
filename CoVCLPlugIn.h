@@ -6,8 +6,11 @@
 #include <thread>
 #include <future>
 #include <map>
+#include <memory>
 #include "STCA.h"
 #include "nlohmann/json.hpp"
+#include "cpdlc/CpdlcManager.h"
+#include "cpdlc/MessageWindow.h"
 
 #define MY_PLUGIN_NAME "CoVCL"
 #define MY_PLUGIN_VERSION "@appveyor_build"
@@ -39,6 +42,12 @@ public:
 
     void OnFunctionCall(int FunctionId, const char* sItemString, POINT Pt, RECT Area);
 
+    void OnFlightPlanControllerAssignedDataUpdate(CFlightPlan FlightPlan, int DataType);
+
+    void OnFlightPlanFlightPlanDataUpdate(CFlightPlan FlightPlan);
+
+    void OnFlightPlanDisconnect(CFlightPlan FlightPlan);
+
     toml::value CoVCLConfig;
 
     string DetailedAircraft;
@@ -49,8 +58,18 @@ public:
     bool Debug = false;
 
     CSTCA *Stca = nullptr;
+    std::unique_ptr<vcl::CpdlcManager> Cpdlc;
+    vcl::EditPopupGuard CpdlcEditGuard;
+    std::string CpdlcPopupCallsign;
+    int CpdlcWindowToggleCounter = 0;
 
     void LoadConfigFile(bool fromWeb = true);
+    void LoadCpdlcConfig();
+    void OpenCpdlcMenuForCallsign(const std::string& callsign, POINT Pt, RECT Area);
+    void ExecuteCpdlcWindowAction(const std::string& callsign, vcl::WindowButtonKind kind,
+                                  const std::string& arg, RECT Area);
+    void OpenCpdlcFreeTextPopup(const std::string& callsign, RECT Area);
+    static std::string FormatFrequency(double freqMhz);
 
     string LoadOCLData();
 

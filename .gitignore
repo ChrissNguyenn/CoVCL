@@ -355,3 +355,10 @@ MigrationBackup/
 # vcpkg folders created by the CI build
 vcpkg_installed/
 .vcpkg-cache/
+
+# Local Hoppie logon code and CPDLC runtime logs (never commit secrets)
+CoVCL-hoppie-logon.txt
+*-hoppie-logon.txt
+CoVCL_custom.log
+CoVCL_cpdlc.log
+CpdlcTests.exe
