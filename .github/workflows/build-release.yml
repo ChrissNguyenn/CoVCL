@@ -2,12 +2,44 @@ name: CoVCL Build
 
 on:
   push:
+  pull_request:
   workflow_dispatch:
 
 env:
   BUILD_TYPE: Release
 
 jobs:
+  test:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set Command Prompt for Microsoft
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: x86
+
+      - name: Build and run CPDLC unit tests (x86)
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /EHsc /W4 /WX /sdl /I. ^
+            tests\CpdlcTests.cpp ^
+            cpdlc\Badge.cpp ^
+            cpdlc\Commands.cpp ^
+            cpdlc\Config.cpp ^
+            cpdlc\CpdlcManager.cpp ^
+            cpdlc\DclOwners.cpp ^
+            cpdlc\Hoppie.cpp ^
+            cpdlc\Log.cpp ^
+            cpdlc\LogonStore.cpp ^
+            cpdlc\Messages.cpp ^
+            cpdlc\MessageWindow.cpp ^
+            cpdlc\Session.cpp ^
+            cpdlc\TagUplink.cpp ^
+            /Fe:CpdlcTests.exe
+          CpdlcTests.exe
+
   build:
     # windows-2022 has Visual Studio 2022 with the v143 toolset and MFC, which CoVCL.vcxproj targets.
     # windows-latest is Windows Server 2025 with Visual Studio 2026: it has the v143 compiler but not v143 MFC.
