@@ -32,6 +32,9 @@ namespace CoVCLTags {
     const int OCL_FLAG = 19;
     const int ASSIGNED_SPEED = 20;
     const int STAND = 21;
+    const int CPDLC_STATUS = 22;
+    const int CPDLC_MESSAGE = 23;
+    const int CPDLC_INDICATOR = 24;
 
     const int ANNOTATION_SPEED_SIGN = 2;
     const int ANNOTATION_STAND = 3;
@@ -41,6 +44,9 @@ namespace CoVCLTags {
     const int FUNCTION_SEP_TOOL = 502;
     const int FUNCTION_OCL_TP = 503;
     const int FUNCTION_OPEN_ASP = 504;
+    const int FUNCTION_CPDLC_MENU = 505;
+    const int FUNCTION_CPDLC_ACTION = 506;
+    const int FUNCTION_CPDLC_FREETEXT_EDIT = 507;
 
     const int FUNCTION_ASP_TOOL_MIN = 901;
     const int FUNCTION_ASP_TOOL_MAX = 902;

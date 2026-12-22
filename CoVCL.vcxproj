@@ -88,9 +88,9 @@
       <PrecompiledHeader>Use</PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>WIN32;_WINDOWS;_DEBUG;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_WINDOWS;_DEBUG;_USRDLL;CURL_STATICLIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>lib\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>.;lib\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp17</LanguageStandard>
     </ClCompile>
     <Link>
@@ -138,9 +138,9 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>WIN32;_WINDOWS;NDEBUG;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_WINDOWS;NDEBUG;_USRDLL;CURL_STATICLIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>lib\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>.;lib\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
 	  <LanguageStandard>stdcpp17</LanguageStandard>
     </ClCompile>
     <Link>
@@ -198,6 +198,45 @@
     </ClCompile>
     <ClCompile Include="RadarScreen.cpp" />
     <ClCompile Include="STCA.cpp" />
+    <ClCompile Include="cpdlc\Badge.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\Commands.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\Config.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\CpdlcManager.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\DclOwners.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\Hoppie.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\HoppieClient.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\Log.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\LogonStore.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\Messages.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\MessageWindow.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\Session.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="cpdlc\TagUplink.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="CoVCL.def" />
@@ -208,7 +247,22 @@
     <ClInclude Include="CoVCL.h" />
     <ClInclude Include="CoVCLPlugIn.h" />
     <ClInclude Include="Constants.h" />
+    <ClInclude Include="CpdlcWindow.h" />
     <ClInclude Include="DYPWindow.h" />
+    <ClInclude Include="cpdlc\Badge.h" />
+    <ClInclude Include="cpdlc\Commands.h" />
+    <ClInclude Include="cpdlc\Config.h" />
+    <ClInclude Include="cpdlc\CpdlcManager.h" />
+    <ClInclude Include="cpdlc\DclOwners.h" />
+    <ClInclude Include="cpdlc\Hoppie.h" />
+    <ClInclude Include="cpdlc\HoppieClient.h" />
+    <ClInclude Include="cpdlc\Log.h" />
+    <ClInclude Include="cpdlc\LogonStore.h" />
+    <ClInclude Include="cpdlc\Messages.h" />
+    <ClInclude Include="cpdlc\MessageWindow.h" />
+    <ClInclude Include="cpdlc\Session.h" />
+    <ClInclude Include="cpdlc\TagUplink.h" />
+    <ClInclude Include="cpdlc\Text.h" />
     <ClInclude Include="framework.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="PopupSpeedAssign.h" />

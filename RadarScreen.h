@@ -10,6 +10,7 @@
 #include "VERA.h"
 #include "PopupSpeedAssign.h"
 #include "DYPWindow.h"
+#include "CpdlcWindow.h"
 
 
 using namespace Gdiplus;
@@ -41,6 +42,9 @@ public:
 	char* SaveData_VVEnabled = "VV";
 	char* SaveData_VVTime = "VVTIME";
 	char* SaveData_APP = "APP";
+	char* SaveData_CpdlcOpen = "CPDLC_OPEN";
+	char* SaveData_CpdlcX = "CPDLC_X";
+	char* SaveData_CpdlcY = "CPDLC_Y";
 
 	bool ApproachMode = false;
 
@@ -61,6 +65,7 @@ public:
 	int BUTTON_APPROACH = 956;
 	int BUTTON_OCL = 957;
 	int BUTTON_DYP = 958;
+	int BUTTON_CPDLC = 959;
 
 	int FUNCTION_SET_VV_TIME = 785;
 	int FUNCTION_SET_LOWER_FILTER = 787;
@@ -70,6 +75,8 @@ public:
 
 	PopupSpeedAssign aspPopup;
 	DYPWindow dyp;
+	CpdlcWindow cpdlcWin;
+	int lastCpdlcToggleCounter = 0;
 	
 
 	//---OnRefresh------------------------------------------------------

@@ -7,10 +7,21 @@ EuroScope plugin for VCLvACC controllers (Vietnam, Cambodia, Laos), based on
 
 All CoFrance features are kept:
 
-- Tag items: 2-digit ground speed, vertical indicator and vertical speed, RFL, CFL, coordinated exit point and level (COPX, read from the sector file), conflict groups, approach intention code, STCA flag, assigned speed (ASP popup), stand (placeholder).
-- Radar screen menu: RAD, FILTERS (lower/upper level filter), VV speed vectors, APP mode, DYP window, separation tool.
+- Tag items: 2-digit ground speed, vertical indicator and vertical speed, RFL, CFL, coordinated exit point and level (COPX, read from the sector file), conflict groups, approach intention code, STCA flag, assigned speed (ASP popup), stand (placeholder), plus native CPDLC status/message/indicator items.
+- Radar screen menu: RAD, FILTERS (lower/upper level filter), VV speed vectors, APP mode, DYP window, CPDLC message window, separation tool.
+- Native Hoppie CPDLC directly inside CoVCL (no external gateway or server required): background Hoppie polling (45-75 s randomised), FL150 logon floor with 60 s altitude grace, 9000 ft transition altitude, debounced tag uplinks, handoff auto-transfer, per-aircraft radar badges/downlink lines, and a draggable CPDLC message window.
 - STCA (short term conflict alert).
 - Sector ceiling labels, generated from the VCL `.ese` file.
+
+## Native CPDLC (Hoppie)
+
+Each controller uses their own Hoppie ACARS logon code:
+
+- `.covcl cpdlc key <code>` — saves your personal Hoppie logon code locally in `CoVCL-hoppie-logon.txt` beside `CoVCL.dll` (never written to `config.toml`, gitignored, and redacted from all log files).
+- `.covcl cpdlc connect [station]` — connects to Hoppie using the station mapped to your position/callsign (from `TopSkyCPDLC.txt` or `[cpdlc]` in `config.toml`), or an explicit 4-letter station.
+- `.covcl cpdlc disconnect` — disconnects from Hoppie and stops polling.
+- `.covcl cpdlc text <callsign> <message>` — sends a CPDLC free-text uplink to a connected aircraft.
+- `.covcl cpdlc window` (or the `CPDLC` button on the menu bar) — toggles the draggable CPDLC message window.
 
 ## Changes from CoFrance
 

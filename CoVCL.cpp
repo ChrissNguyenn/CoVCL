@@ -49,6 +49,7 @@ CCoVCLApp::CCoVCLApp()
 
 CCoVCLApp::~CCoVCLApp() {
 	delete gpMyPlugin;
+	gpMyPlugin = NULL;
 }
 
 
@@ -82,5 +83,7 @@ void __declspec (dllexport) EuroScopePlugInInit(EuroScopePlugIn::CPlugIn** ppPlu
 
 void __declspec (dllexport) EuroScopePlugInExit(void)
 {
-	delete theApp;
+	AFX_MANAGE_STATE(AfxGetStaticModuleState());
+	delete theApp.gpMyPlugin;
+	theApp.gpMyPlugin = NULL;
 }

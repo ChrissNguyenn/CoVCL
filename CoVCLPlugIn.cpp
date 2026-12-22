@@ -1,6 +1,14 @@
 #include "pch.h"
 #include "CoVCLPlugIn.h"
 #include "RadarScreen.h"
+#include "cpdlc/Commands.h"
+#include "cpdlc/HoppieClient.h"
+#include "cpdlc/LogonStore.h"
+#include "cpdlc/Text.h"
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <sstream>
 
 
 
@@ -12,9 +20,19 @@ CoVCLPlugIn::CoVCLPlugIn(void):CPlugIn(EuroScopePlugIn::COMPATIBILITY_CODE, MY_P
 
     GetModuleFileNameA(HINSTANCE(&__ImageBase), DllPathFile, sizeof(DllPathFile));
     DllPath = DllPathFile;
-    DllPath.resize(DllPath.size() - strlen("CoVCL.dll"));
-    
+    const size_t lastSlash = DllPath.find_last_of("\\/");
+    if (lastSlash != std::string::npos)
+        DllPath.resize(lastSlash + 1);
+    else
+        DllPath.clear();
+
+    Cpdlc = std::make_unique<vcl::CpdlcManager>(std::make_shared<vcl::LibcurlHoppieTransport>());
+    std::string logErr;
+    Cpdlc->GetLogger().SetLogFile(DllPath + "CoVCL_cpdlc.log", logErr);
+
     LoadConfigFile();
+
+    Cpdlc->Start();
 
     Stca = new CSTCA(CoVCLConfig);
 
@@ -54,12 +72,23 @@ CoVCLPlugIn::CoVCLPlugIn(void):CPlugIn(EuroScopePlugIn::COMPATIBILITY_CODE, MY_P
     RegisterTagItemFunction("Open ASP Popup", CoVCLTags::FUNCTION_OPEN_ASP);
 
     RegisterTagItemType("Stand", CoVCLTags::STAND);
+    RegisterTagItemType("CPDLC Status", CoVCLTags::CPDLC_STATUS);
+    RegisterTagItemType("CPDLC Message", CoVCLTags::CPDLC_MESSAGE);
+    RegisterTagItemType("CPDLC Indicator", CoVCLTags::CPDLC_INDICATOR);
+
+    RegisterTagItemFunction("CPDLC Menu", CoVCLTags::FUNCTION_CPDLC_MENU);
+    RegisterTagItemFunction("CPDLC Action", CoVCLTags::FUNCTION_CPDLC_ACTION);
+    RegisterTagItemFunction("CPDLC Free Text", CoVCLTags::FUNCTION_CPDLC_FREETEXT_EDIT);
 
     DisplayUserMessage("Message", "CoVCL PlugIn", string("Version " + string(MY_PLUGIN_VERSION) + " loaded.").c_str(), false, false, false, false, false);
 }
 
 CoVCLPlugIn::~CoVCLPlugIn()
 {
+    if (Cpdlc)
+        Cpdlc->Stop();
+    delete Stca;
+    Stca = nullptr;
     GdiplusShutdown(gdiplusToken);
 }
 
@@ -97,6 +126,81 @@ bool CoVCLPlugIn::OnCompileCommand(const char* sCommandLine)
             DisplayUserMessage("CoVCL", "Debug", "Debug disabled", true, true, false, true, false);
         }
         return true;
+    }
+
+    vcl::CpdlcCommand cmd;
+    if (vcl::ParseCpdlcCommand(sCommandLine, cmd)) {
+        if (!Cpdlc) {
+            DisplayUserMessage("CPDLC", "CoVCL", "CPDLC subsystem is not initialized.", true, true, false, true, false);
+            return true;
+        }
+        switch (cmd.kind) {
+        case vcl::CpdlcCommandKind::Key: {
+            std::string err;
+            if (!vcl::SaveLogonCode(DllPath + vcl::kLogonFileName, cmd.arg1, err)) {
+                DisplayUserMessage("CPDLC", "CoVCL", ("Failed to save Hoppie logon code: " + err).c_str(), true, true, false, true, false);
+                return true;
+            }
+            Cpdlc->SetLogonCode(cmd.arg1);
+            DisplayUserMessage("CPDLC", "CoVCL", "Hoppie logon code saved.", true, true, false, true, false);
+            return true;
+        }
+        case vcl::CpdlcCommandKind::Connect: {
+            const vcl::Settings set = Cpdlc->GetSettings();
+            std::string addr = cmd.arg1;
+            std::string unitName = addr;
+            if (addr.empty() && !set.station.empty()) {
+                addr = set.station;
+                unitName = set.station;
+                const auto cfg = Cpdlc->GetCpdlcConfig();
+                if (const vcl::Station* byAddr = cfg.ByAddress(addr))
+                    unitName = byAddr->name;
+            }
+            if (addr.empty()) {
+                CController me = ControllerMyself();
+                if (!me.IsValid() || !me.IsController()) {
+                    DisplayUserMessage("CPDLC", "CoVCL", "Connect as a controller first, or pass a station: .covcl cpdlc connect <STATION>", true, true, false, true, false);
+                    return true;
+                }
+                vcl::Station st;
+                if (Cpdlc->ResolveStation(me.GetPositionId(), me.GetCallsign(), st)) {
+                    addr = st.address;
+                    unitName = st.name;
+                } else {
+                    DisplayUserMessage("CPDLC", "CoVCL", ("No Hoppie station found for " + std::string(me.GetCallsign()) + ". Pass one explicitly: .covcl cpdlc connect <STATION>").c_str(), true, true, false, true, false);
+                    return true;
+                }
+            }
+            std::string err;
+            if (!Cpdlc->Connect(addr, unitName, err)) {
+                DisplayUserMessage("CPDLC", "CoVCL", ("Cannot connect to Hoppie: " + err).c_str(), true, true, false, true, false);
+            } else {
+                DisplayUserMessage("CPDLC", "CoVCL", ("Connecting to Hoppie as " + addr + "...").c_str(), true, true, false, true, false);
+            }
+            return true;
+        }
+        case vcl::CpdlcCommandKind::Disconnect:
+            Cpdlc->Disconnect();
+            DisplayUserMessage("CPDLC", "CoVCL", "Disconnected from Hoppie.", true, true, false, true, false);
+            return true;
+        case vcl::CpdlcCommandKind::Text:
+            if (Cpdlc->ConnectionState() != vcl::ConnState::Connected) {
+                DisplayUserMessage("CPDLC", "CoVCL", "Not connected to Hoppie. Use .covcl cpdlc connect first.", true, true, false, true, false);
+                return true;
+            }
+            if (!Cpdlc->SendFreeText(cmd.arg1, cmd.arg2, "R")) {
+                DisplayUserMessage("CPDLC", "CoVCL", "Failed to send CPDLC free text.", true, true, false, true, false);
+            }
+            return true;
+        case vcl::CpdlcCommandKind::Window:
+            ++CpdlcWindowToggleCounter;
+            return true;
+        case vcl::CpdlcCommandKind::Help:
+        case vcl::CpdlcCommandKind::Invalid:
+        default:
+            DisplayUserMessage("CPDLC", "CoVCL", cmd.error.c_str(), true, true, false, true, false);
+            return true;
+        }
     }
 
     return false;
@@ -484,6 +588,29 @@ void CoVCLPlugIn::OnGetTagItem(CFlightPlan FlightPlan, CRadarTarget RadarTarget,
 
         strcpy_s(sItemString, 16, "INOP");
     }
+
+    if (ItemCode == CoVCLTags::CPDLC_STATUS || ItemCode == CoVCLTags::CPDLC_MESSAGE || ItemCode == CoVCLTags::CPDLC_INDICATOR) {
+        if (!FlightPlan.IsValid() || !Cpdlc)
+            return;
+        vcl::Badge b;
+        const long long now = static_cast<long long>(std::time(nullptr));
+        if (!Cpdlc->GetBadge(FlightPlan.GetCallsign(), now, b)) {
+            strcpy_s(sItemString, 16, "");
+            return;
+        }
+        *pColorCode = EuroScopePlugIn::TAG_COLOR_RGB_DEFINED;
+        *pRGB = (b.blink && Blink) ? RGB(255, 255, 255) : CpdlcToneColor(b.tone);
+        if (ItemCode == CoVCLTags::CPDLC_STATUS) {
+            strcpy_s(sItemString, 16, b.status.substr(0, 15).c_str());
+        } else if (ItemCode == CoVCLTags::CPDLC_MESSAGE) {
+            strcpy_s(sItemString, 16, b.message.substr(0, 15).c_str());
+        } else {
+            if (b.tone == vcl::Tone::Ended)
+                strcpy_s(sItemString, 16, "");
+            else
+                strcpy_s(sItemString, 16, CoVCLCharacters::DatalinkIndicator.c_str());
+        }
+    }
 }
 
 void CoVCLPlugIn::OnTimer(int Counter)
@@ -501,6 +628,85 @@ void CoVCLPlugIn::OnTimer(int Counter)
 
     
     Blink = !Blink;
+
+    if (Cpdlc) {
+        const long long now = static_cast<long long>(std::time(nullptr));
+        const vcl::Settings set = Cpdlc->GetSettings();
+
+        // Auto-connect if enabled in settings and logon code is present.
+        if (set.autoConnect && Cpdlc->ConnectionState() == vcl::ConnState::Disconnected && Cpdlc->HasLogonCode() &&
+            ControllerMyself().IsValid() && ControllerMyself().IsController()) {
+            vcl::Station st;
+            std::string addr = set.station;
+            std::string unitName = addr;
+            if (addr.empty() && Cpdlc->ResolveStation(ControllerMyself().GetPositionId(), ControllerMyself().GetCallsign(), st)) {
+                addr = st.address;
+                unitName = st.name;
+            }
+            if (!addr.empty()) {
+                std::string ignoreErr;
+                Cpdlc->Connect(addr, unitName, ignoreErr);
+            }
+        }
+
+        // Feed live radar altitudes and tracking status into the CPDLC manager.
+        std::vector<vcl::AircraftTrack> tracks;
+        for (CRadarTarget rt = RadarTargetSelectFirst(); rt.IsValid(); rt = RadarTargetSelectNext(rt)) {
+            vcl::AircraftTrack tr;
+            tr.callsign = rt.GetCallsign();
+            const CRadarTargetPositionData pos = rt.GetPosition();
+            if (pos.IsValid()) {
+                tr.hasAltitude = true;
+                tr.pressureAltitudeFt = pos.GetPressureAltitude();
+            }
+            CFlightPlan fp = rt.GetCorrelatedFlightPlan();
+            tr.trackedByMe = fp.IsValid() && fp.GetTrackingControllerIsMe();
+            tracks.push_back(std::move(tr));
+        }
+        Cpdlc->Tick(now, tracks);
+
+        // Apply WILCO'd clearances back to EuroScope flight plans.
+        for (const auto& fx : Cpdlc->TakeEffects()) {
+            CFlightPlan fp = FlightPlanSelect(fx.callsign.c_str());
+            if (!fp.IsValid() || !fp.GetTrackingControllerIsMe())
+                continue;
+            CFlightPlanControllerAssignedData cad = fp.GetControllerAssignedData();
+            switch (fx.kind) {
+            case vcl::Kind::Level:
+                if (set.setClearedLevel && fx.value > 0)
+                    cad.SetClearedAltitude(fx.value);
+                break;
+            case vcl::Kind::Direct:
+                if (set.setDirect && !fx.point.empty())
+                    cad.SetDirectToPointName(fx.point.c_str());
+                break;
+            case vcl::Kind::Heading:
+                if (set.setHeading && fx.value >= 1 && fx.value <= 360)
+                    cad.SetAssignedHeading(fx.value);
+                break;
+            case vcl::Kind::Speed:
+                if (set.setSpeed)
+                    cad.SetAssignedSpeed(fx.value);
+                break;
+            case vcl::Kind::Mach:
+                if (set.setSpeed && fx.value > 0)
+                    cad.SetAssignedMach(fx.value);
+                break;
+            case vcl::Kind::Squawk:
+                if (set.setSquawk && !fx.point.empty())
+                    cad.SetSquawk(fx.point.c_str());
+                break;
+            default:
+                break;
+            }
+        }
+
+        // Show CPDLC notices in EuroScope chat.
+        for (const auto& n : Cpdlc->TakeNotices()) {
+            DisplayUserMessage("CPDLC", n.callsign.c_str(), n.text.c_str(), true, true,
+                               n.attention && set.sound, n.attention, false);
+        }
+    }
     
     // STCA gets refreshed every 3 seconds
     if (Counter % 3 == 0 && !performanceMode)
@@ -553,6 +759,368 @@ void CoVCLPlugIn::OnFunctionCall(int FunctionId, const char* sItemString, POINT 
             SharedData::OCL_Tooltip_pt = Pt;
         }
     }
+
+    if (FunctionId == CoVCLTags::FUNCTION_CPDLC_MENU) {
+        CFlightPlan fp = (sItemString && sItemString[0]) ? FlightPlanSelect(sItemString) : FlightPlanSelectASEL();
+        if (!fp.IsValid())
+            fp = FlightPlanSelectASEL();
+        if (fp.IsValid()) {
+            SetASELAircraft(fp);
+            OpenCpdlcMenuForCallsign(fp.GetCallsign(), Pt, Area);
+        }
+        return;
+    }
+
+    if (FunctionId == CoVCLTags::FUNCTION_CPDLC_ACTION && Cpdlc && sItemString) {
+        std::string cs = CpdlcPopupCallsign;
+        if (cs.empty()) {
+            CFlightPlan fp = FlightPlanSelectASEL();
+            if (fp.IsValid())
+                cs = fp.GetCallsign();
+        }
+        const std::string choice = sItemString;
+        if (choice == "Toggle CPDLC Window") {
+            ++CpdlcWindowToggleCounter;
+            return;
+        }
+        if (cs.empty())
+            return;
+
+        if (choice == "Accept Logon") {
+            Cpdlc->AcceptLogon(cs);
+        } else if (choice == "Reject Logon") {
+            Cpdlc->RejectLogon(cs);
+        } else if (vcl::StartsWith(choice, "Accept: ")) {
+            int alt = 0;
+            CRadarTarget rt = RadarTargetSelect(cs.c_str());
+            if (rt.IsValid() && rt.GetPosition().IsValid())
+                alt = rt.GetPosition().GetPressureAltitude();
+            Cpdlc->GrantPendingRequest(cs, alt);
+        } else if (choice == "Standby") {
+            Cpdlc->AnswerRequest(cs, "STANDBY");
+        } else if (choice == "Unable") {
+            Cpdlc->AnswerRequest(cs, "UNABLE");
+        } else if (choice == "Unable Due Traffic") {
+            Cpdlc->AnswerRequest(cs, "UNABLE DUE TRAFFIC");
+        } else if (choice == "Transfer / Contact") {
+            CFlightPlan fp = FlightPlanSelect(cs.c_str());
+            if (fp.IsValid()) {
+                const char* targetCs = fp.GetHandoffTargetControllerCallsign();
+                if (!targetCs || !targetCs[0])
+                    targetCs = fp.GetCoordinatedNextController();
+                CController next = ControllerSelect(targetCs ? targetCs : "");
+                if (next.IsValid() && next.GetPrimaryFrequency() > 100.0) {
+                    vcl::Station st;
+                    std::string nextSt;
+                    std::string unit = next.GetCallsign();
+                    if (Cpdlc->ResolveStation(next.GetPositionId(), next.GetCallsign(), st)) {
+                        nextSt = st.address;
+                        unit = st.name;
+                    }
+                    Cpdlc->StartTransfer(cs, nextSt, unit, FormatFrequency(next.GetPrimaryFrequency()));
+                }
+            }
+        } else if (choice == "Monitor Next Freq") {
+            CFlightPlan fp = FlightPlanSelect(cs.c_str());
+            if (fp.IsValid()) {
+                const char* targetCs = fp.GetHandoffTargetControllerCallsign();
+                if (!targetCs || !targetCs[0])
+                    targetCs = fp.GetCoordinatedNextController();
+                CController next = ControllerSelect(targetCs ? targetCs : "");
+                if (next.IsValid() && next.GetPrimaryFrequency() > 100.0) {
+                    vcl::Station st;
+                    std::string unit = next.GetCallsign();
+                    if (Cpdlc->ResolveStation(next.GetPositionId(), next.GetCallsign(), st))
+                        unit = st.name;
+                    Cpdlc->Send(cs, vcl::MonitorUnit(unit, FormatFrequency(next.GetPrimaryFrequency())));
+                }
+            }
+        } else if (choice == "Fly Present Heading") {
+            Cpdlc->Send(cs, vcl::FlyPresentHeading());
+        } else if (choice == "Resume Normal Speed") {
+            Cpdlc->Send(cs, vcl::ResumeNormalSpeed());
+        } else if (choice == "Squawk Assigned") {
+            CFlightPlan fp = FlightPlanSelect(cs.c_str());
+            if (fp.IsValid()) {
+                const std::string sq = vcl::Trim(fp.GetControllerAssignedData().GetSquawk());
+                if (!sq.empty())
+                    Cpdlc->Send(cs, vcl::SquawkCode(sq));
+            }
+        } else if (choice == "Squawk Ident") {
+            Cpdlc->Send(cs, vcl::SquawkIdent());
+        } else if (choice == "Check Stuck Mic") {
+            CController me = ControllerMyself();
+            if (me.IsValid() && me.GetPrimaryFrequency() > 100.0)
+                Cpdlc->Send(cs, vcl::CheckStuckMicrophone(FormatFrequency(me.GetPrimaryFrequency())));
+        } else if (choice == "Free Text...") {
+            OpenCpdlcFreeTextPopup(cs, Area);
+        } else if (choice == "Logoff") {
+            Cpdlc->SendLogoff(cs);
+        }
+        return;
+    }
+
+    if (FunctionId == CoVCLTags::FUNCTION_CPDLC_FREETEXT_EDIT && Cpdlc && sItemString) {
+        if (!CpdlcEditGuard.Accept(CoVCLTags::FUNCTION_CPDLC_FREETEXT_EDIT))
+            return;
+        const std::string text = vcl::Trim(sItemString);
+        if (!CpdlcPopupCallsign.empty() && !text.empty())
+            Cpdlc->SendFreeText(CpdlcPopupCallsign, text, "R");
+        return;
+    }
+}
+
+void CoVCLPlugIn::OnFlightPlanControllerAssignedDataUpdate(CFlightPlan FlightPlan, int DataType)
+{
+    if (!Cpdlc || !FlightPlan.IsValid() || !FlightPlan.GetTrackingControllerIsMe())
+        return;
+    const std::string cs = FlightPlan.GetCallsign();
+    const CFlightPlanControllerAssignedData cad = FlightPlan.GetControllerAssignedData();
+    switch (DataType) {
+    case EuroScopePlugIn::CTR_DATA_TYPE_TEMPORARY_ALTITUDE:
+        Cpdlc->OnTagChange(cs, vcl::Kind::Level, cad.GetClearedAltitude(), "", true);
+        break;
+    case EuroScopePlugIn::CTR_DATA_TYPE_HEADING:
+        Cpdlc->OnTagChange(cs, vcl::Kind::Heading, cad.GetAssignedHeading(), "", true);
+        break;
+    case EuroScopePlugIn::CTR_DATA_TYPE_SPEED:
+        Cpdlc->OnTagChange(cs, vcl::Kind::Speed, cad.GetAssignedSpeed(), "", true);
+        break;
+    case EuroScopePlugIn::CTR_DATA_TYPE_MACH:
+        Cpdlc->OnTagChange(cs, vcl::Kind::Mach, cad.GetAssignedMach(), "", true);
+        break;
+    case EuroScopePlugIn::CTR_DATA_TYPE_DIRECT_TO:
+        Cpdlc->OnTagChange(cs, vcl::Kind::Direct, 0, cad.GetDirectToPointName(), true);
+        break;
+    default:
+        break;
+    }
+}
+
+void CoVCLPlugIn::OnFlightPlanFlightPlanDataUpdate(CFlightPlan FlightPlan)
+{
+    if (!Cpdlc || !FlightPlan.IsValid())
+        return;
+    const vcl::Settings set = Cpdlc->GetSettings();
+    if (!set.autoTransfer)
+        return;
+    if (FlightPlan.GetState() == EuroScopePlugIn::FLIGHT_PLAN_STATE_TRANSFER_FROM_ME_INITIATED) {
+        const char* targetCs = FlightPlan.GetHandoffTargetControllerCallsign();
+        if (!targetCs || !targetCs[0])
+            targetCs = FlightPlan.GetCoordinatedNextController();
+        CController next = ControllerSelect(targetCs ? targetCs : "");
+        if (next.IsValid() && next.GetPrimaryFrequency() > 100.0) {
+            vcl::Station st;
+            std::string nextStation;
+            std::string unitName = next.GetCallsign();
+            if (Cpdlc->ResolveStation(next.GetPositionId(), next.GetCallsign(), st)) {
+                nextStation = st.address;
+                unitName = st.name;
+            }
+            Cpdlc->StartTransfer(FlightPlan.GetCallsign(), nextStation, unitName,
+                                 FormatFrequency(next.GetPrimaryFrequency()));
+        }
+    }
+}
+
+void CoVCLPlugIn::OnFlightPlanDisconnect(CFlightPlan FlightPlan)
+{
+    if (Cpdlc && FlightPlan.IsValid())
+        Cpdlc->ForgetAircraft(FlightPlan.GetCallsign());
+}
+
+std::string CoVCLPlugIn::FormatFrequency(double freqMhz)
+{
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%.3f", freqMhz);
+    return buf;
+}
+
+void CoVCLPlugIn::OpenCpdlcMenuForCallsign(const std::string& callsign, POINT, RECT Area)
+{
+    if (!Cpdlc || callsign.empty())
+        return;
+    CpdlcPopupCallsign = vcl::Upper(callsign);
+    OpenPopupList(Area, ("CPDLC " + CpdlcPopupCallsign).c_str(), 1);
+
+    const vcl::AcState st = Cpdlc->GetAircraftState(CpdlcPopupCallsign);
+    if (st == vcl::AcState::LogonRequested) {
+        AddPopupListElement("Accept Logon", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        AddPopupListElement("Reject Logon", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+    }
+
+    std::string reqText;
+    if (Cpdlc->GetPendingRequestText(CpdlcPopupCallsign, reqText)) {
+        int alt = 0;
+        CRadarTarget rt = RadarTargetSelect(CpdlcPopupCallsign.c_str());
+        if (rt.IsValid() && rt.GetPosition().IsValid())
+            alt = rt.GetPosition().GetPressureAltitude();
+        const vcl::Settings set = Cpdlc->GetSettings();
+        const vcl::Uplink g = vcl::Grant(vcl::ParseRequest(reqText), alt, set.transitionAltitudeFt);
+        if (!g.text.empty()) {
+            const std::string clean = vcl::Trim(vcl::ReplaceAll(g.text, "@", ""));
+            AddPopupListElement(("Accept: " + clean).c_str(), "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        }
+        AddPopupListElement("Standby", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        AddPopupListElement("Unable", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        AddPopupListElement("Unable Due Traffic", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+    }
+
+    if (st == vcl::AcState::Connected) {
+        CFlightPlan fp = FlightPlanSelect(CpdlcPopupCallsign.c_str());
+        if (fp.IsValid()) {
+            const char* targetCs = fp.GetHandoffTargetControllerCallsign();
+            if (!targetCs || !targetCs[0])
+                targetCs = fp.GetCoordinatedNextController();
+            if (targetCs && targetCs[0] && ControllerSelect(targetCs).IsValid()) {
+                AddPopupListElement("Transfer / Contact", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+                AddPopupListElement("Monitor Next Freq", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+            }
+            if (fp.GetControllerAssignedData().GetSquawk()[0])
+                AddPopupListElement("Squawk Assigned", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        }
+        AddPopupListElement("Fly Present Heading", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        AddPopupListElement("Resume Normal Speed", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        AddPopupListElement("Squawk Ident", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        if (ControllerMyself().IsValid() && ControllerMyself().GetPrimaryFrequency() > 100.0)
+            AddPopupListElement("Check Stuck Mic", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        AddPopupListElement("Free Text...", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+        AddPopupListElement("Logoff", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+    }
+
+    AddPopupListElement("Toggle CPDLC Window", "", CoVCLTags::FUNCTION_CPDLC_ACTION);
+}
+
+void CoVCLPlugIn::ExecuteCpdlcWindowAction(const std::string& callsign, vcl::WindowButtonKind kind,
+                                           const std::string& arg, RECT)
+{
+    if (!Cpdlc || callsign.empty())
+        return;
+    switch (kind) {
+    case vcl::WindowButtonKind::AcceptLogon:
+        Cpdlc->AcceptLogon(callsign);
+        break;
+    case vcl::WindowButtonKind::RejectLogon:
+        Cpdlc->RejectLogon(callsign);
+        break;
+    case vcl::WindowButtonKind::AcceptRequest: {
+        int alt = 0;
+        CRadarTarget rt = RadarTargetSelect(callsign.c_str());
+        if (rt.IsValid() && rt.GetPosition().IsValid())
+            alt = rt.GetPosition().GetPressureAltitude();
+        Cpdlc->GrantPendingRequest(callsign, alt);
+        break;
+    }
+    case vcl::WindowButtonKind::AnswerRequest:
+        Cpdlc->AnswerRequest(callsign, arg);
+        break;
+    default:
+        break;
+    }
+}
+
+void CoVCLPlugIn::OpenCpdlcFreeTextPopup(const std::string& callsign, RECT Area)
+{
+    if (!Cpdlc || callsign.empty())
+        return;
+    CpdlcPopupCallsign = vcl::Upper(callsign);
+    CpdlcEditGuard.Opened(CoVCLTags::FUNCTION_CPDLC_FREETEXT_EDIT);
+    OpenPopupEdit(Area, CoVCLTags::FUNCTION_CPDLC_FREETEXT_EDIT, "");
+}
+
+void CoVCLPlugIn::LoadCpdlcConfig()
+{
+    if (!Cpdlc)
+        return;
+    vcl::Settings set;
+    vcl::CpdlcConfig cfg;
+    std::string stationsFile;
+
+    try {
+        if (CoVCLConfig.is_table() && CoVCLConfig.contains("cpdlc")) {
+            const auto& tbl = toml::find(CoVCLConfig, "cpdlc");
+            if (tbl.contains("transition_altitude_ft"))
+                set.transitionAltitudeFt = toml::find<int>(tbl, "transition_altitude_ft");
+            if (tbl.contains("min_logon_level"))
+                set.minLogonLevel = toml::find<int>(tbl, "min_logon_level");
+            if (tbl.contains("logon_altitude_grace_seconds"))
+                set.logonAltitudeGraceSeconds = toml::find<int>(tbl, "logon_altitude_grace_seconds");
+            if (tbl.contains("auto_connect"))
+                set.autoConnect = toml::find<bool>(tbl, "auto_connect");
+            if (tbl.contains("auto_accept_logon"))
+                set.autoAcceptLogon = toml::find<bool>(tbl, "auto_accept_logon");
+            if (tbl.contains("auto_transfer"))
+                set.autoTransfer = toml::find<bool>(tbl, "auto_transfer");
+            if (tbl.contains("tag_uplink"))
+                set.tagUplink = toml::find<bool>(tbl, "tag_uplink");
+            if (tbl.contains("tag_uplink_delay"))
+                set.tagUplinkDelay = toml::find<int>(tbl, "tag_uplink_delay");
+            if (tbl.contains("poll_min"))
+                set.pollMin = (std::max)(20, toml::find<int>(tbl, "poll_min"));
+            if (tbl.contains("poll_max"))
+                set.pollMax = (std::max)(set.pollMin, toml::find<int>(tbl, "poll_max"));
+            if (tbl.contains("response_timeout"))
+                set.responseTimeout = toml::find<int>(tbl, "response_timeout");
+            if (tbl.contains("failed_logon_cooldown_seconds"))
+                set.failedLogonCooldownSeconds = toml::find<int>(tbl, "failed_logon_cooldown_seconds");
+            if (tbl.contains("message_window_rows"))
+                set.messageWindowRows = (std::max)(1, (std::min)(50, toml::find<int>(tbl, "message_window_rows")));
+            if (tbl.contains("default_station") && tbl.at("default_station").is_string())
+                set.station = vcl::Upper(toml::find<std::string>(tbl, "default_station"));
+            else if (tbl.contains("station") && tbl.at("station").is_string())
+                set.station = vcl::Upper(toml::find<std::string>(tbl, "station"));
+            if (tbl.contains("stations_file") && tbl.at("stations_file").is_string())
+                stationsFile = toml::find<std::string>(tbl, "stations_file");
+        }
+    }
+    catch (const std::exception&) {
+    }
+
+    // Load TopSkyCPDLC.txt if available beside the DLL or in sibling TopSky folder.
+    std::vector<std::string> candidates;
+    if (!stationsFile.empty())
+        candidates.push_back(stationsFile);
+    candidates.push_back(DllPath + "TopSkyCPDLC.txt");
+    candidates.push_back(DllPath + "stations.txt");
+    candidates.push_back(DllPath + "..\\TopSky\\TopSkyCPDLC.txt");
+
+    for (const auto& path : candidates) {
+        std::ifstream in(path, std::ios::binary);
+        if (in.is_open()) {
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            vcl::ParseTopSkyCpdlc(ss.str(), cfg);
+            if (!cfg.stations.empty())
+                break;
+        }
+    }
+
+    // Also append [[cpdlc.station]] entries from config.toml as fallback/supplement.
+    try {
+        if (CoVCLConfig.is_table() && CoVCLConfig.contains("cpdlc")) {
+            const auto& tbl = toml::find(CoVCLConfig, "cpdlc");
+            if (tbl.contains("station") && tbl.at("station").is_array()) {
+                for (const auto& item : toml::find<toml::array>(tbl, "station")) {
+                    if (item.contains("address") && item.contains("position")) {
+                        const std::string addr = vcl::Upper(toml::find<std::string>(item, "address"));
+                        const std::string name = item.contains("name") ? toml::find<std::string>(item, "name") : addr;
+                        const std::string pos = vcl::Upper(toml::find<std::string>(item, "position"));
+                        cfg.stations.push_back({addr, name, pos});
+                    }
+                }
+            }
+        }
+    }
+    catch (const std::exception&) {
+    }
+
+    Cpdlc->SetSettings(set);
+    Cpdlc->SetCpdlcConfig(cfg);
+
+    // Load personal Hoppie logon code from the local gitignored file beside CoVCL.dll (NEVER from config.toml).
+    const std::string savedCode = vcl::LoadLogonCode(DllPath + vcl::kLogonFileName);
+    if (!savedCode.empty())
+        Cpdlc->SetLogonCode(savedCode);
 }
 
 void CoVCLPlugIn::LoadConfigFile(bool fromWeb)
@@ -582,14 +1150,16 @@ void CoVCLPlugIn::LoadConfigFile(bool fromWeb)
         } 
 
         if (!fromWeb) {
-            CoVCLConfig = toml::parse(DllPath + "\\CoVCL.toml");
+            CoVCLConfig = toml::parse(DllPath + "CoVCL.toml");
         }
             
         CanLoadRadarScreen = true;
+        LoadCpdlcConfig();
         DisplayUserMessage("Message", "CoVCL PlugIn", "Config file loaded!", false, false, false, false, false);
     }
     catch (const std::exception& exc) {
         CanLoadRadarScreen = false;
+        LoadCpdlcConfig();
         DisplayUserMessage("Message", "CoVCL PlugIn", string("Error reading config file " + string(exc.what())).c_str(), false, false, false, false, false);
     }
 }

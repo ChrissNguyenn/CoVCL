@@ -39,6 +39,62 @@ altitude_sep = 900
 altitude_coarse_filter = 15000
 distance_coarse_filter = 70
 
+[cpdlc]
+transition_altitude_ft = 9000
+min_logon_level = 150
+logon_altitude_grace_seconds = 60
+auto_accept_logon = true
+auto_transfer = true
+tag_uplink = true
+tag_uplink_delay = 3
+poll_min = 45
+poll_max = 75
+response_timeout = 300
+failed_logon_cooldown_seconds = 30
+message_window_rows = 12
+
+# Hoppie station mapping fallback if TopSkyCPDLC.txt is not present beside CoVCL.dll.
+# NEVER put a Hoppie logon code in this file; set your own with `.covcl cpdlc key <code>`.
+[[cpdlc.station]]
+address = "VVHM"
+name = "HO CHI MINH CTL"
+position = "VVHM_*_CTR"
+
+[[cpdlc.station]]
+address = "VVHM"
+name = "HO CHI MINH CTL"
+position = "VVHM_CTR"
+
+[[cpdlc.station]]
+address = "VVHA"
+name = "HANOI CTL"
+position = "VVHN_*_CTR"
+
+[[cpdlc.station]]
+address = "VVHA"
+name = "HANOI CTL"
+position = "VVHN_CTR"
+
+[[cpdlc.station]]
+address = "VVHA"
+name = "HANOI CTL"
+position = "VVHA_CTR"
+
+[[cpdlc.station]]
+address = "VVTS"
+name = "TAN SON NHAT"
+position = "VVTS_*"
+
+[[cpdlc.station]]
+address = "VVNB"
+name = "NOI BAI"
+position = "VVNB_*"
+
+[[cpdlc.station]]
+address = "VVDN"
+name = "DA NANG"
+position = "VVDN_*"
+
 # Arrival runway colours for the Approach Intention Code tag item (was the LFPG south-runway rule in CoFrance).
 # A flight to `airport` whose assigned arrival runway starts with one of `runways` gets `colour`.
 # Other arrivals keep colours.intention_code_arrival. Edit the runway lists to match how VCL splits traffic.
